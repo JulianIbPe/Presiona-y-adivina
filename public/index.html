@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>¿Quién toca primero?</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ef4444">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+[hidden]{display:none!important}
+:root{color-scheme:light dark;--bg:#0f1115;--fg:#f4f4f5;--mut:#9ca3af;--card:#1a1d24;--red:#ef4444;--gold:#facc15;--ok:#22c55e;--err:#f87171}
+@media (prefers-color-scheme:light){:root{--bg:#f7f7f8;--fg:#111;--mut:#6b7280;--card:#fff}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 16px}
+h1{margin:0 0 6px;font-size:26px;text-align:center}
+.sub{color:var(--mut);margin:0 0 14px;font-size:14px;text-align:center;max-width:480px}
+section{width:100%;display:flex;flex-direction:column;align-items:center}
+input{padding:12px 14px;border-radius:10px;border:1px solid #4b5563;background:var(--card);color:var(--fg);font-size:16px;width:min(100%,320px);text-align:center}
+.card{background:var(--card);border-radius:16px;padding:16px;width:min(100%,360px);margin-top:14px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.big-btn{padding:14px;border-radius:12px;border:none;background:var(--red);color:#fff;font-size:17px;font-weight:700;width:100%;cursor:pointer}
+button.sec{padding:10px 16px;border-radius:10px;border:1px solid #4b5563;background:var(--card);color:var(--fg);cursor:pointer;font-size:15px}
+.msg{color:var(--err);min-height:22px;margin-top:12px;font-size:14px;text-align:center;max-width:420px}
+.code{font:800 38px ui-monospace,monospace;letter-spacing:6px;color:var(--gold)}
+#status{font-size:13px;color:var(--mut);margin:6px 0 14px}
+#buzz{width:min(78vw,300px);aspect-ratio:1;border-radius:50%;border:none;background:radial-gradient(circle at 35% 30%,#ff8a8a,var(--red) 60%,#991b1b);color:#fff;font:800 34px system-ui;box-shadow:0 12px 40px #0006;cursor:pointer;transition:transform .05s}
+#buzz:active{transform:scale(.96)}
+#buzz:disabled{filter:grayscale(.6);opacity:.6;cursor:default}
+.row{display:flex;gap:10px;align-items:center;margin:16px 0;flex-wrap:wrap;justify-content:center}
+#winner{background:var(--card);border-radius:16px;padding:16px 20px;width:min(100%,480px);text-align:center;margin-top:8px}
+#winner .big{font-size:22px;font-weight:700;color:var(--gold)}
+#winner .sm{color:var(--mut);font-size:14px}
+ol{list-style:none;padding:0;margin:14px 0 0;width:min(100%,480px)}
+li{background:var(--card);border-radius:12px;padding:10px 14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px}
+li.me{outline:2px solid var(--gold)}
+.ms{color:var(--mut);font-variant-numeric:tabular-nums}
+.empty{color:var(--mut)}
+#players{margin-top:28px;width:min(100%,480px);font-size:14px;color:var(--mut)}
+#players summary{cursor:pointer;padding:6px 0}
+#players ul{list-style:none;padding:0;margin:6px 0 0}
+#players li{background:transparent;padding:4px 0;margin:0;color:var(--fg);justify-content:flex-start;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+</style>
+</head>
+<body>
+<h1>¿Quién toca primero?</h1>
+
+<!-- Pantalla 1: crear o unirse -->
+<section id="menu">
+  <p class="sub">Elegí crear una sala (vos serás el anfitrión) o unirte con el código que te pasaron.</p>
+  <input id="nombre" placeholder="Tu nombre" maxlength="24" autocomplete="off">
+  <div class="card">
+    <button class="big-btn" id="crear">Crear sala</button>
+  </div>
+  <div class="card">
+    <input id="codigo" placeholder="Código de sala" maxlength="4" autocomplete="off" style="text-transform:uppercase;letter-spacing:4px">
+    <button class="big-btn" id="unirse">Unirse a una sala</button>
+  </div>
+  <div class="msg" id="menuMsg"></div>
+</section>
+
+<!-- Pantalla 2: juego -->
+<section id="game" hidden>
+  <p class="sub">Código de sala: pasáselo a los demás</p>
+  <div class="code" id="gcode">----</div>
+  <p class="sub">Ronda <span id="round">–</span></p>
+  <div id="status">Conectando…</div>
+  <button id="buzz" disabled>¡TOCAR!</button>
+  <div class="row">
+    <button class="sec" id="reset" hidden>Nueva ronda</button>
+    <button class="sec" id="close" hidden>Cerrar sala</button>
+    <button class="sec" id="leave">Salir</button>
+  </div>
+  <div id="winner"><div class="empty">Nadie tocó todavía</div></div>
+  <ol id="list"></ol>
+  <details id="players">
+    <summary>Jugadores conectados (<span id="pcount">0</span>)</summary>
+    <ul id="plist"></ul>
+  </details>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Identificador de este celular/navegador
+const client = (() => {
+  try {
+    let c = localStorage.getItem('qtp-client');
+    if (!c) { c = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('qtp-client', c); }
+    return c;
+  } catch { return Math.random().toString(36).slice(2); }
+})();
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch {} }
+
+// Sesión: { code, name, hostToken? }. Si hay hostToken, este celular es el anfitrión de la sala.
+let S = null;
+try { S = JSON.parse(lsGet('qtp-session')) || null; } catch { S = null; }
+let round = 0, presses = [], players = [], online = false, lastKey = '';
+
+$('nombre').value = (S && S.name) || lsGet('qtp-name') || '';
+
+function menuMsg(t) { $('menuMsg').textContent = t; }
+function setStatus(t) { $('status').textContent = t; }
+function nameVal() { return $('nombre').value.trim().slice(0, 24); }
+function fmt(ms) { return (ms / 1000).toFixed(3) + ' s'; }
+function isHost() { return !!(S && S.hostToken); }
+
+function showMenu() { $('menu').hidden = false; $('game').hidden = true; }
+function showGame() {
+  $('menu').hidden = true; $('game').hidden = false;
+  $('gcode').textContent = S.code;
+  $('reset').hidden = !isHost();
+  $('close').hidden = !isHost();
+  lastKey = '';
+}
+
+async function post(path, body = {}) {
+  try {
+    const r = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return await r.json();
+  } catch {
+    return { ok: false, error: 'Sin conexión con el servidor' };
+  }
+}
+
+function saveSession(s) {
+  S = s;
+  lsSet('qtp-session', JSON.stringify(S));
+  lsSet('qtp-name', S.name);
+}
+
+function endSession() {
+  S = null;
+  lsDel('qtp-session');
+}
+
+async function enter(code, name, hostToken) {
+  const r = await post('/api/join', { code, name, client });
+  if (!r.ok) { menuMsg(r.error || 'No se pudo entrar'); return; }
+  saveSession({ code, name, hostToken });
+  menuMsg('');
+  showGame();
+  poll();
+}
+
+$('crear').onclick = async () => {
+  const name = nameVal();
+  if (!name) return menuMsg('Escribí tu nombre');
+  const r = await post('/api/create');
+  if (!r.ok) return menuMsg(r.error || 'No se pudo crear la sala');
+  await enter(r.code, name, r.hostToken);
+};
+
+$('unirse').onclick = async () => {
+  const name = nameVal();
+  const code = $('codigo').value.trim().toUpperCase();
+  if (!name) return menuMsg('Escribí tu nombre');
+  if (!code) return menuMsg('Escribí el código de la sala');
+  await enter(code, name, null);
+};
+
+$('leave').onclick = () => {
+  endSession();
+  showMenu(); menuMsg('');
+};
+
+$('close').onclick = async () => {
+  const r = await post('/api/close', { code: S.code, hostToken: S.hostToken });
+  if (r.ok) {
+    endSession(); showMenu(); menuMsg('Sala cerrada');
+  } else {
+    setStatus(r.error || 'No se pudo cerrar la sala');
+  }
+};
+
+$('buzz').onclick = async () => {
+  if (!S) return;
+  $('buzz').disabled = true;
+  const r = await post('/api/press', { code: S.code, name: S.name, client });
+  if (!r.ok) setStatus(r.reason || r.error || 'No se pudo tocar');
+  poll();
+};
+
+$('reset').onclick = async () => {
+  if (!S) return;
+  const r = await post('/api/reset', { code: S.code, hostToken: S.hostToken });
+  if (!r.ok) setStatus(r.error || 'No se pudo iniciar una ronda');
+  poll();
+};
+
+function render() {
+  if (!S) return;
+  $('round').textContent = round;
+  const cur = presses.filter(p => p.round === round).sort((a, b) => a.ts - b.ts);
+  const iPressed = cur.some(p => p.client === client);
+
+  $('buzz').disabled = !online || iPressed;
+  $('buzz').textContent = iPressed ? 'Ya tocaste' : '¡TOCAR!';
+
+  const key = JSON.stringify([S.code, round, cur.map(p => [p.client, p.name, p.ts]), players]);
+  if (key === lastKey) return;
+  lastKey = key;
+
+  const w = $('winner'); w.textContent = '';
+  if (!cur.length) {
+    const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Nadie tocó todavía'; w.append(d);
+  } else {
+    const a = document.createElement('div'); a.className = 'big'; a.textContent = '🏆 ' + cur[0].name;
+    const b = document.createElement('div'); b.className = 'sm'; b.textContent = 'Tocó primero';
+    w.append(a, b);
+  }
+
+  const list = $('list'); list.textContent = '';
+  cur.forEach((p, i) => {
+    const li = document.createElement('li');
+    const n = document.createElement('span'); n.textContent = (i + 1) + '. ' + p.name;
+    const t = document.createElement('span'); t.className = 'ms';
+    t.textContent = i === 0 ? '0.000 s' : '+' + fmt(p.ts - cur[0].ts);
+    li.append(n, t);
+    if (p.client === client) li.className = 'me';
+    list.append(li);
+  });
+
+  $('pcount').textContent = players.length;
+  const pl = $('plist'); pl.textContent = '';
+  players.forEach(name => {
+    const li = document.createElement('li');
+    const dot = document.createElement('span'); dot.className = 'dot';
+    const n = document.createElement('span'); n.textContent = name + (name === S.name ? ' (vos)' : '');
+    li.append(dot, n);
+    pl.append(li);
+  });
+}
+
+async function poll() {
+  if (!S) return;
+  try {
+    const r = await fetch('/api/state?code=' + encodeURIComponent(S.code), { cache: 'no-store' });
+    const s = await r.json();
+    if (!r.ok) {
+      endSession();
+      showMenu(); menuMsg(s.error || 'La sala se cerró');
+      return;
+    }
+    round = s.round; presses = s.presses; players = s.players || []; online = true;
+    setStatus('Conectado · en vivo');
+  } catch {
+    online = false;
+    setStatus('Sin conexión con el servidor');
+  }
+  render();
+}
+
+// Mantiene al jugador en la lista de conectados
+function heartbeat() {
+  if (S) post('/api/join', { code: S.code, name: S.name, client });
+}
+
+if (S) showGame(); else showMenu();
+poll();
+setInterval(poll, 1000);
+setInterval(heartbeat, 3000);
+</script>
+</body>
+</html>

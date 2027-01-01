@@ -1,0 +1,18 @@
+name = "buzzer-salas"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# La página, el manifest y los íconos salen de la carpeta public/
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Cada sala es un Durable Object (guarda rondas, toques y jugadores)
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
